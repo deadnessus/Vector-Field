@@ -1,56 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { Pause, Play, RotateCcw } from "lucide-react";
+import { Droplets, RotateCcw } from "lucide-react";
 import { FieldCanvas, type MotionMode, type View } from "@/components/field-canvas";
+import { Section, Slider } from "@/components/ui";
 import { compileExpr, type FieldFn } from "@/lib/field/expr";
 import { PRESETS, matchingPreset, type Preset } from "@/lib/field/presets";
 
 const CHIPS = ["x", "y", "sin(", "cos(", "pi", "^"] as const;
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium text-muted">{title}</h2>
-      {children}
-    </section>
-  );
-}
+const MOTIONS = [
+  ["lines", "Linhas", "linhas"],
+  ["particles", "Partículas", "particulas"],
+  ["both", "Os dois", "ambos"],
+] as const;
 
-function Slider({
-  label,
-  value,
-  min,
-  max,
-  step,
-  display,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  display: string;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="flex items-baseline justify-between gap-3 text-sm">
-        <span>{label}</span>
-        <span className="font-mono text-xs text-muted tabular-nums">{display}</span>
-      </span>
-      <input
-        className="range"
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        aria-valuetext={display}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
-    </label>
-  );
-}
+/** O campo de equações que a aba Misturar pode usar como água. */
+export type EquationField = {
+  vx: FieldFn;
+  vy: FieldFn;
+  key: string;
+  view: View;
+  /** Nome do campo pronto, ou null quando a equação é da criança. */
+  name: string | null;
+};
 
 function insertAt(
   input: HTMLInputElement | null,
@@ -73,7 +44,15 @@ function insertAt(
   });
 }
 
-export function FieldStudio() {
+export function FieldStudio({
+  playing,
+  active,
+  onMixInk,
+}: {
+  playing: boolean;
+  active: boolean;
+  onMixInk: (field: EquationField) => void;
+}) {
   const initial = PRESETS[0]!;
   const initialVx = compileExpr(initial.vx);
   const initialVy = compileExpr(initial.vy);
@@ -90,7 +69,6 @@ export function FieldStudio() {
   const [density, setDensity] = useState(12);
   const [motion, setMotion] = useState<MotionMode>("lines");
   const [speed, setSpeed] = useState(1);
-  const [playing, setPlaying] = useState(true);
   const [scaleArrows, setScaleArrows] = useState(false);
   const [view, setView] = useState<View>({ cx: 0, cy: 0, extent: initial.extent });
   const [focusSide, setFocusSide] = useState<"x" | "y">("x");
@@ -110,24 +88,6 @@ export function FieldStudio() {
     }, 140);
     return () => window.clearTimeout(timer);
   }, [vxText, vyText]);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (media.matches) setPlaying(false);
-  }, []);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if (event.code === "Space") {
-        event.preventDefault();
-        setPlaying((value) => !value);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   const applyPreset = (preset: Preset) => {
     setVxText(preset.vx);
@@ -153,195 +113,198 @@ export function FieldStudio() {
     setPresetId(matchingPreset(vxText, value));
   };
 
-  const active = PRESETS.find((preset) => preset.id === presetId) ?? null;
+  const activePreset = PRESETS.find((preset) => preset.id === presetId) ?? null;
   const stale = vxError !== null || vyError !== null;
 
   return (
-    <div className="shell flex min-h-dvh flex-col overflow-x-hidden bg-bg text-fg lg:h-dvh lg:overflow-hidden">
-      <header className="topbar sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-bg px-4">
-        <div className="min-w-0">
-          <h1 className="font-display text-2xl leading-none font-medium tracking-tight text-balance">Quiver</h1>
-          <p className="mt-1 text-xs text-muted">Edit the field. Watch it move.</p>
-        </div>
-        <button
-          type="button"
-          className="inline-flex h-11 shrink-0 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-medium text-accent-fg active:scale-[0.98]"
-          aria-pressed={playing}
-          onClick={() => setPlaying((value) => !value)}
-        >
-          {playing ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
-          <span>{playing ? "Pause" : "Play"}</span>
-        </button>
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-col p-3 lg:flex-1 lg:p-4">
-          <FieldCanvas
-            vx={committed.vx}
-            vy={committed.vy}
-            fieldKey={committed.key}
-            playing={playing}
-            density={density}
-            motion={motion}
-            speed={speed}
-            scaleArrows={scaleArrows}
-            view={view}
-            onView={setView}
-            stale={stale}
-          />
-        </div>
-
-        <aside className="flex min-w-0 flex-col gap-6 border-t border-border px-4 py-5 lg:w-96 lg:shrink-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
-          <Section title="Field">
-            <p className="text-sm leading-normal text-pretty text-muted">
-              ẋ and ẏ say which way a point at (x, y) moves.
-            </p>
-            <EquationRow
-              id="field-vx"
-              inputRef={vxRef}
-              symbol="ẋ"
-              hint="how x changes"
-              value={vxText}
-              error={vxError}
-              onFocus={() => setFocusSide("x")}
-              onChange={editVx}
-            />
-            <EquationRow
-              id="field-vy"
-              inputRef={vyRef}
-              symbol="ẏ"
-              hint="how y changes"
-              value={vyText}
-              error={vyError}
-              onFocus={() => setFocusSide("y")}
-              onChange={editVy}
-            />
-            <div className="flex min-w-0 gap-2 overflow-x-auto">
-              {CHIPS.map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  className="h-11 shrink-0 rounded-md border border-border bg-surface px-3 font-mono text-sm text-fg"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    if (focusSide === "y") insertAt(vyRef.current, vyText, chip, editVy);
-                    else insertAt(vxRef.current, vxText, chip, editVx);
-                  }}
-                >
-                  {chip}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs leading-normal text-pretty text-faint">
-              x, y, pi, e · + − * / ^ · sin cos tan sqrt abs exp log. 2x means 2*x.
-            </p>
-          </Section>
-
-          <Section title="Presets">
-            <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
-              {PRESETS.map((preset) => {
-                const selected = preset.id === presetId;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={selected}
-                    className={
-                      selected
-                        ? "h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-accent-fg"
-                        : "h-11 shrink-0 rounded-full border border-border bg-surface px-4 text-sm text-fg"
-                    }
-                    onClick={() => applyPreset(preset)}
-                  >
-                    {preset.name}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-sm text-pretty text-muted">{active ? active.blurb : "Custom field."}</p>
-          </Section>
-
-          <Section title="Drawing">
-            <Slider
-              label="Arrow density"
-              min={8}
-              max={26}
-              step={1}
-              value={density}
-              display={String(density)}
-              onChange={setDensity}
-            />
-            <div role="radiogroup" aria-label="Motion" className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
-              {(
-                [
-                  ["lines", "Lines"],
-                  ["particles", "Particles"],
-                  ["both", "Both"],
-                ] as const
-              ).map(([id, label]) => {
-                const selected = motion === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    className={
-                      selected
-                        ? "h-10 rounded-md bg-accent text-sm font-medium text-accent-fg"
-                        : "h-10 rounded-md text-sm text-muted"
-                    }
-                    onClick={() => setMotion(id)}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-            <Slider
-              label="Speed"
-              min={0.2}
-              max={2.4}
-              step={0.05}
-              value={speed}
-              display={`${speed.toFixed(2)}×`}
-              onChange={setSpeed}
-            />
-            <button
-              type="button"
-              aria-pressed={scaleArrows}
-              className="flex h-11 items-center justify-between rounded-lg border border-border px-3 text-sm"
-              onClick={() => setScaleArrows((value) => !value)}
-            >
-              <span>Length follows speed</span>
-              <span className={scaleArrows ? "text-fg" : "text-faint"}>{scaleArrows ? "On" : "Off"}</span>
-            </button>
-          </Section>
-
-          <Section title="View">
-            <Slider
-              label="Window"
-              min={0.6}
-              max={12}
-              step={0.1}
-              value={view.extent}
-              display={view.extent.toFixed(1)}
-              onChange={(extent) => setView((current) => ({ ...current, extent }))}
-            />
-            <button
-              type="button"
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm"
-              onClick={() => setView({ cx: 0, cy: 0, extent: active?.extent ?? view.extent })}
-            >
-              <RotateCcw className="size-4" aria-hidden />
-              Recenter
-            </button>
-            <p className="text-xs leading-normal text-faint">
-              Brighter arrows are faster. A ring marks a place that barely moves. Curl above zero spins counterclockwise.
-            </p>
-          </Section>
-        </aside>
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <div className="plot-wrap flex min-h-0 min-w-0 flex-col p-3 lg:flex-1 lg:p-4">
+        <FieldCanvas
+          vx={committed.vx}
+          vy={committed.vy}
+          fieldKey={committed.key}
+          playing={playing}
+          active={active}
+          density={density}
+          motion={motion}
+          speed={speed}
+          scaleArrows={scaleArrows}
+          view={view}
+          onView={setView}
+          stale={stale}
+        />
       </div>
+
+      <aside className="flex min-w-0 flex-col gap-6 border-t border-border px-4 py-5 lg:w-96 lg:shrink-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+        <Section title="Campo">
+          <p className="text-sm leading-normal text-pretty text-muted">
+            ẋ e ẏ dizem para onde vai um ponto que está em (x, y).
+          </p>
+          <EquationRow
+            id="field-vx"
+            inputRef={vxRef}
+            symbol="ẋ"
+            hint="como x muda"
+            value={vxText}
+            error={vxError}
+            onFocus={() => setFocusSide("x")}
+            onChange={editVx}
+          />
+          <EquationRow
+            id="field-vy"
+            inputRef={vyRef}
+            symbol="ẏ"
+            hint="como y muda"
+            value={vyText}
+            error={vyError}
+            onFocus={() => setFocusSide("y")}
+            onChange={editVy}
+          />
+          <div className="flex min-w-0 gap-2 overflow-x-auto">
+            {CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                data-atalho={chip}
+                className="h-11 shrink-0 rounded-md border border-border bg-surface px-3 font-mono text-sm text-fg"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (focusSide === "y") insertAt(vyRef.current, vyText, chip, editVy);
+                  else insertAt(vxRef.current, vxText, chip, editVx);
+                }}
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs leading-normal text-pretty text-faint">
+            x, y, pi, e · + − * / ^ · sen cos tg sqrt abs exp log. 2x quer dizer 2*x.
+          </p>
+          <button
+            id="eq-misturar-tinta"
+            type="button"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm"
+            onClick={() =>
+              onMixInk({
+                vx: committed.vx,
+                vy: committed.vy,
+                key: committed.key,
+                view,
+                name: activePreset?.name ?? null,
+              })
+            }
+          >
+            <Droplets className="size-4" aria-hidden />
+            Misturar tinta neste campo
+          </button>
+        </Section>
+
+        <Section title="Campos prontos">
+          <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
+            {PRESETS.map((preset) => {
+              const selected = preset.id === presetId;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-campo={preset.id}
+                  aria-pressed={selected}
+                  className={
+                    selected
+                      ? "h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-accent-fg"
+                      : "h-11 shrink-0 rounded-full border border-border bg-surface px-4 text-sm text-fg"
+                  }
+                  onClick={() => applyPreset(preset)}
+                >
+                  {preset.name}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-sm text-pretty text-muted">{activePreset ? activePreset.blurb : "Campo feito por você."}</p>
+        </Section>
+
+        <Section title="Desenho">
+          <Slider
+            id="eq-densidade"
+            label="Quantidade de setas"
+            min={8}
+            max={26}
+            step={1}
+            value={density}
+            display={String(density)}
+            onChange={setDensity}
+          />
+          <div role="radiogroup" aria-label="Movimento" className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
+            {MOTIONS.map(([id, label, dataName]) => {
+              const selected = motion === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  data-movimento={dataName}
+                  aria-checked={selected}
+                  className={
+                    selected
+                      ? "h-10 rounded-md bg-accent text-sm font-medium text-accent-fg"
+                      : "h-10 rounded-md text-sm text-muted"
+                  }
+                  onClick={() => setMotion(id)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <Slider
+            id="eq-velocidade"
+            label="Velocidade"
+            min={0.2}
+            max={2.4}
+            step={0.05}
+            value={speed}
+            display={`${speed.toFixed(2)}×`}
+            onChange={setSpeed}
+          />
+          <button
+            id="eq-tamanho-segue-rapidez"
+            type="button"
+            aria-pressed={scaleArrows}
+            className="flex h-11 items-center justify-between rounded-lg border border-border px-3 text-sm"
+            onClick={() => setScaleArrows((value) => !value)}
+          >
+            <span>Seta maior onde é mais rápido</span>
+            <span className={scaleArrows ? "text-fg" : "text-faint"}>{scaleArrows ? "Ligado" : "Desligado"}</span>
+          </button>
+        </Section>
+
+        <Section title="Visão">
+          <Slider
+            id="eq-janela"
+            label="Tamanho da janela"
+            min={0.6}
+            max={12}
+            step={0.1}
+            value={view.extent}
+            display={view.extent.toFixed(1)}
+            onChange={(extent) => setView((current) => ({ ...current, extent }))}
+          />
+          <button
+            id="eq-voltar-centro"
+            type="button"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm"
+            onClick={() => setView({ cx: 0, cy: 0, extent: activePreset?.extent ?? view.extent })}
+          >
+            <RotateCcw className="size-4" aria-hidden />
+            Voltar ao centro
+          </button>
+          <p className="text-xs leading-normal text-faint">
+            Setas mais claras andam mais rápido. Um anel marca um lugar quase parado. Rot maior que zero gira no
+            sentido anti-horário.
+          </p>
+        </Section>
+      </aside>
     </div>
   );
 }

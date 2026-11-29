@@ -71,19 +71,30 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-.plot-frame {
+/* No celular o tanque (e o gráfico) fica preso logo abaixo do cabeçalho enquanto os
+   controles rolam por baixo. O cabeçalho tem 61 px (botão de 44 px + 2 × 8 px + borda).
+   Quem gruda é a caixa em volta do tanque: o sticky só anda dentro do elemento pai. */
+.plot-wrap {
   position: sticky;
-  top: calc(3.25rem + env(safe-area-inset-top));
+  top: calc(61px + env(safe-area-inset-top));
   z-index: 10;
+  background: var(--color-bg);
+}
+
+.plot-frame {
   height: 52dvh;
   min-height: 260px;
 }
 
 @media (min-width: 1024px) {
-  .plot-frame {
+  .plot-wrap {
     position: relative;
     top: auto;
     z-index: auto;
+    background: transparent;
+  }
+
+  .plot-frame {
     height: auto;
     min-height: 0;
     flex: 1 1 auto;

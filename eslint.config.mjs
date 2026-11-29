@@ -5,17 +5,10 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-/** Flat ESLint config for the TanStack Start app-builder template. */
+/** ESLint (flat config) do Quiver: React + TypeScript + Vite. */
 export default tseslint.config(
   {
-    ignores: [
-      "dist/**",
-      ".output/**",
-      ".vercel/**",
-      ".nitro/**",
-      "node_modules/**",
-      "src/routeTree.gen.ts",
-    ],
+    ignores: ["dist/**", "node_modules/**", ".claude/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

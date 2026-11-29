@@ -12,14 +12,14 @@ export type Sample = {
 };
 
 const DIRS = [
-  "east",
-  "northeast",
-  "north",
-  "northwest",
-  "west",
-  "southwest",
-  "south",
-  "southeast",
+  "leste",
+  "nordeste",
+  "norte",
+  "noroeste",
+  "oeste",
+  "sudoeste",
+  "sul",
+  "sudeste",
 ] as const;
 
 export function sampleField(vx: FieldFn, vy: FieldFn, x: number, y: number): Sample {
@@ -46,27 +46,29 @@ export function sampleField(vx: FieldFn, vy: FieldFn, x: number, y: number): Sam
 export function fmt(n: number): string {
   if (!Number.isFinite(n)) return "—";
   const a = Math.abs(n);
-  if (a !== 0 && (a >= 1000 || a < 0.01)) return n.toExponential(1);
+  // Derivadas numéricas deixam "ruído" perto de zero (2.8e-14): isso é zero.
+  if (a < 1e-6) return (0).toFixed(2);
+  if (a >= 1000 || a < 0.01) return n.toExponential(1);
   return n.toFixed(2);
 }
 
 export function describeSample(sample: Sample): string {
-  if (!sample.ok) return "No value here.";
-  if (sample.speed < 1e-4) return "Almost still here.";
+  if (!sample.ok) return "Sem valor aqui.";
+  if (sample.speed < 1e-4) return "Quase parado aqui.";
   let angle = Math.atan2(sample.vy, sample.vx);
   if (angle < 0) angle += Math.PI * 2;
-  const dir = DIRS[Math.round(angle / (Math.PI / 4)) % 8] ?? "east";
+  const dir = DIRS[Math.round(angle / (Math.PI / 4)) % 8] ?? "leste";
   const spin =
     Math.abs(sample.curl) < 0.05
-      ? "barely spinning"
+      ? "quase sem girar"
       : sample.curl > 0
-        ? "spinning counterclockwise"
-        : "spinning clockwise";
+        ? "girando no sentido anti-horário"
+        : "girando no sentido horário";
   const spread =
     Math.abs(sample.div) < 0.05
-      ? "neither spreading nor sinking"
+      ? "sem espalhar nem juntar"
       : sample.div > 0
-        ? "spreading apart"
-        : "drawing inward";
-  return `Points ${dir}, ${spin}, ${spread}.`;
+        ? "espalhando"
+        : "juntando";
+  return `Aponta para o ${dir}, ${spin}, ${spread}.`;
 }

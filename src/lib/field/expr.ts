@@ -20,10 +20,13 @@ type Tok =
   | { k: "rp" }
   | { k: "cm" };
 
+// "sen" e "tg" são a escrita da escola no Brasil; valem o mesmo que sin e tan.
 const ONE = new Set([
   "sin",
+  "sen",
   "cos",
   "tan",
+  "tg",
   "asin",
   "acos",
   "atan",
@@ -102,9 +105,9 @@ function tokenize(input: string): Tok[] {
       let j = i + 1;
       while (j < s.length && (((s[j] ?? "") >= "0" && (s[j] ?? "") <= "9") || s[j] === ".")) j++;
       const raw = s.slice(i, j);
-      if (raw.indexOf(".") !== raw.lastIndexOf(".")) fail("That number doesn't look right.");
+      if (raw.indexOf(".") !== raw.lastIndexOf(".")) fail("Esse número está estranho.");
       const v = Number(raw);
-      if (!Number.isFinite(v)) fail("That number doesn't look right.");
+      if (!Number.isFinite(v)) fail("Esse número está estranho.");
       out.push({ k: "n", v });
       i = j;
       continue;
@@ -125,7 +128,7 @@ function tokenize(input: string): Tok[] {
       i = j;
       continue;
     }
-    fail(`Can't read “${c}”.`);
+    fail(`Não entendi o “${c}”.`);
   }
   return out;
 }
@@ -139,9 +142,9 @@ class Parser {
   }
 
   parse(): Node {
-    if (this.toks.length === 0) fail("Add an expression in x and y.");
+    if (this.toks.length === 0) fail("Escreva uma expressão com x e y.");
     const node = this.parseExpr();
-    if (this.i < this.toks.length) fail("Extra symbols near the end.");
+    if (this.i < this.toks.length) fail("Sobraram símbolos no final.");
     return node;
   }
 
@@ -215,12 +218,12 @@ class Parser {
 
   private parsePrimary(): Node {
     const t = this.eat();
-    if (!t) fail("Expression ended early.");
+    if (!t) fail("A expressão acabou antes da hora.");
     if (t.k === "n") return { k: "n", v: t.v };
     if (t.k === "lp") {
       const inner = this.parseExpr();
       const close = this.eat();
-      if (close?.k !== "rp") fail("Missing a parenthesis.");
+      if (close?.k !== "rp") fail("Falta fechar um parêntese.");
       return inner;
     }
     if (t.k === "id") {
@@ -230,29 +233,29 @@ class Parser {
       if (t.v === "e") return { k: "n", v: Math.E };
       if (t.v === "tau") return { k: "n", v: Math.PI * 2 };
       if (ONE.has(t.v) || TWO.has(t.v)) return this.parseCall(t.v);
-      fail(`Unknown “${t.v}”. Try sin, cos, x, or y.`);
+      fail(`Não conheço “${t.v}”. Tente sen, cos, x ou y.`);
     }
-    fail("Expression ended early.");
+    fail("A expressão acabou antes da hora.");
   }
 
   private parseCall(name: string): Node {
     const arity = TWO.has(name) ? 2 : 1;
     const next = this.peek();
     if (next?.k !== "lp") {
-      if (arity === 2) fail(`${name} needs two arguments, like ${name}(y, x).`);
+      if (arity === 2) fail(`${name} precisa de dois valores, como ${name}(y, x).`);
       return { k: "call", f: name, args: [this.parseUnary()] };
     }
     this.eat();
-    if (this.peek()?.k === "rp") fail(`${name} needs an argument.`);
+    if (this.peek()?.k === "rp") fail(`${name} precisa de um valor.`);
     const args: Node[] = [this.parseExpr()];
     while (this.peek()?.k === "cm") {
       this.eat();
       args.push(this.parseExpr());
     }
     const close = this.eat();
-    if (close?.k !== "rp") fail("Missing a parenthesis.");
+    if (close?.k !== "rp") fail("Falta fechar um parêntese.");
     if (args.length !== arity) {
-      fail(arity === 1 ? `${name} takes one argument.` : `${name} takes two arguments.`);
+      fail(arity === 1 ? `${name} usa um valor só.` : `${name} usa dois valores.`);
     }
     return { k: "call", f: name, args };
   }
@@ -263,10 +266,12 @@ function callFn(name: string, args: number[]): number {
   const b = args[1] ?? 0;
   switch (name) {
     case "sin":
+    case "sen":
       return Math.sin(a);
     case "cos":
       return Math.cos(a);
     case "tan":
+    case "tg":
       return Math.tan(a);
     case "asin":
       return Math.asin(a);
@@ -329,6 +334,7 @@ function evaluate(node: Node, x: number, y: number): number {
         case "^":
           return l ** r;
       }
+      return NaN;
     }
     case "call":
       return callFn(
@@ -343,10 +349,10 @@ export function compileExpr(source: string): CompileResult {
     const node = new Parser(tokenize(source.trim())).parse();
     const fn: FieldFn = (x, y) => evaluate(node, x, y);
     const probe = fn(0.37, -0.21);
-    if (typeof probe !== "number") return { ok: false, error: "That expression didn't return a number." };
+    if (typeof probe !== "number") return { ok: false, error: "Essa expressão não deu um número." };
     return { ok: true, fn };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Can't read that expression.";
+    const message = error instanceof Error ? error.message : "Não consegui ler essa expressão.";
     return { ok: false, error: message };
   }
 }

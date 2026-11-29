@@ -1,9 +1,3 @@
 node_modules/
 dist/
-.output/
-.vercel/
-.nitro/
-.tanstack/
-.grok/
 *.log
-.pglite*/

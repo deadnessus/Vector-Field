@@ -15,6 +15,8 @@ type Props = {
   vy: FieldFn;
   fieldKey: string;
   playing: boolean;
+  /** false quando a aba está escondida: o desenho para e não gasta bateria. */
+  active: boolean;
   density: number;
   motion: MotionMode;
   speed: number;
@@ -45,6 +47,7 @@ type Live = {
   vy: FieldFn;
   fieldKey: string;
   playing: boolean;
+  active: boolean;
   density: number;
   motion: MotionMode;
   speed: number;
@@ -261,6 +264,7 @@ export function FieldCanvas({
   vy,
   fieldKey,
   playing,
+  active,
   density,
   motion,
   speed,
@@ -276,6 +280,7 @@ export function FieldCanvas({
     vy,
     fieldKey,
     playing,
+    active,
     density,
     motion,
     speed,
@@ -283,7 +288,7 @@ export function FieldCanvas({
     view,
     onView,
   });
-  liveRef.current = { vx, vy, fieldKey, playing, density, motion, speed, scaleArrows, view, onView };
+  liveRef.current = { vx, vy, fieldKey, playing, active, density, motion, speed, scaleArrows, view, onView };
 
   const [sample, setSample] = useState<Sample>(() => sampleField(vx, vy, view.cx, view.cy));
   const [hint, setHint] = useState<"move" | "pan" | "done">("move");
@@ -379,6 +384,11 @@ export function FieldCanvas({
 
     const frame = (now: number) => {
       if (disposed) return;
+      if (!liveRef.current.active) {
+        last = now;
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       const dtFrame = Math.min(0.05, (now - last) / 1000);
       last = now;
       const live = liveRef.current;
@@ -662,7 +672,7 @@ export function FieldCanvas({
       <canvas
         ref={canvasRef}
         className="absolute inset-0 h-full w-full touch-none"
-        aria-label="Vector field plot. Drag to pan. Move across it to read the vector."
+        aria-label="Gráfico do campo de vetores. Arraste para mover. Passe por cima para ler o vetor."
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
           dragRef.current = { x: event.clientX, y: event.clientY, moved: false };
@@ -719,19 +729,23 @@ export function FieldCanvas({
           <dd className="m-0">{fmt(sample.vx)}</dd>
           <dt className="text-faint">vy</dt>
           <dd className="m-0">{fmt(sample.vy)}</dd>
-          <dt className="text-faint">speed</dt>
+          <dt className="text-faint">rapidez</dt>
           <dd className="m-0">{fmt(sample.speed)}</dd>
-          <dt className="text-faint">curl</dt>
+          <dt className="text-faint">rot</dt>
           <dd className="m-0">{fmt(sample.curl)}</dd>
           <dt className="text-faint">div</dt>
           <dd className="m-0 col-span-1">{fmt(sample.div)}</dd>
         </dl>
         <p className="mt-2 text-xs leading-snug text-pretty text-muted">{describeSample(sample)}</p>
-        {stale ? <p className="mt-1 text-xs text-faint">Showing the last field that parsed.</p> : null}
+        {stale ? <p className="mt-1 text-xs text-faint">Mostrando o último campo que deu certo.</p> : null}
       </div>
       {hint !== "done" ? (
         <p className="pointer-events-none absolute bottom-3 left-3 text-xs text-faint">
-          {hint === "move" ? "Move across the field" : finePointer ? "Drag to pan · scroll to zoom" : "Drag to pan"}
+          {hint === "move"
+            ? "Passe o dedo ou o mouse no campo"
+            : finePointer
+              ? "Arraste para mover · role para dar zoom"
+              : "Arraste para mover"}
         </p>
       ) : null}
     </div>
