@@ -56,10 +56,12 @@ type Stroke =
 type Rgb3 = [number, number, number];
 
 const TAU = Math.PI * 2;
-/** Difusão em px²/s: a tinta quase não se espalha sozinha; o gás, bastante. */
-const DIFFUSION_PX = { tinta: 5, gas: 70 } as const;
+/** Difusão em px²/s: a tinta quase não se espalha sozinha; o gás, mais. */
+const DIFFUSION_PX = { tinta: 2, gas: 30 } as const;
 /** O gás some aos poucos (por segundo). */
-const FADE = { tinta: 0, gas: 0.035 } as const;
+const FADE = { tinta: 0, gas: 0.03 } as const;
+/** Se um quadro passar disso (ms), a grade engrossa um pouco (celular mais fraco). */
+const SLOW_FRAME_MS = 9;
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
@@ -109,6 +111,10 @@ export function InkCanvas(props: Props) {
     let stampGrid: StampGrid | null = null;
     let fieldStamps: Stamp[] | null = null;
     let fieldSig = "";
+    // Qualidade: 1 = grade fina. Sobe (células maiores) se o aparelho não der conta.
+    let coarse = 1;
+    let costMs = 0;
+    let frames = 0;
 
     const measure = () => {
       const rect = wrap.getBoundingClientRect();
@@ -125,7 +131,7 @@ export function InkCanvas(props: Props) {
     measure();
 
     const ensureGrid = (): InkGrid => {
-      const { nx, ny } = gridSize(size.w, size.h);
+      const { nx, ny } = gridSize(size.w, size.h, 60000 / (coarse * coarse), 2.5 * coarse);
       let grid = gridRef.current;
       if (!grid) {
         grid = new InkGrid(nx, ny);
@@ -213,6 +219,7 @@ export function InkCanvas(props: Props) {
       }
       updateField(grid, live);
 
+      const work0 = performance.now();
       if (live.playing) {
         const sim = dt * live.speed;
         t += sim;
@@ -221,6 +228,12 @@ export function InkCanvas(props: Props) {
       }
 
       renderInk(grid, image!.data, live.material);
+      costMs = costMs * 0.95 + (performance.now() - work0) * 0.05;
+      frames++;
+      if (live.playing && frames % 90 === 0 && costMs > SLOW_FRAME_MS && coarse < 2.2) {
+        coarse *= 1.2;
+        costMs = 0;
+      }
       offCtx.putImageData(image!, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;

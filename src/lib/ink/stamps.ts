@@ -85,8 +85,8 @@ export function emptyStampGrid(n: number): StampGrid {
  * A fonte colorida pinga: solta cor por PULSE_ON s a cada PULSE_EVERY s e água limpa no
  * resto do tempo. Assim saem anéis de cor, e o tanque não fica todo de uma cor só.
  */
-export const PULSE_EVERY = 1.3;
-export const PULSE_ON = 0.45;
+export const PULSE_EVERY = 1.4;
+export const PULSE_ON = 0.35;
 
 export function pulseOn(t: number): boolean {
   return t % PULSE_EVERY < PULSE_ON;
@@ -140,8 +140,9 @@ export function stampsToGrid(
     const fountain = s.kind === "fonte" ? pigmentById(s.cor) : null;
     const target = fountain ? pigmentVector(fountain, material) : null;
     const pulse = fountain && !fountain.agua ? 1 : 0;
-    // Um pouco mais clara que a tinta pura: a fonte tinge a água em vez de cobrir tudo.
-    const targetScale = 0.85;
+    // Mais clara que a tinta pura: a fonte tinge a água em vez de cobrir tudo.
+    // O gás brilha mais, então a fonte de gás é ainda mais fraca.
+    const targetScale = material === "tinta" ? 0.85 : 0.6;
     for (let j = j0; j <= j1; j++) {
       const py = (j + 0.5) * ch;
       const dy = py - cy;
