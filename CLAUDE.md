@@ -1,6 +1,6 @@
 # queres.games: medição de uso, boas práticas e melhorias
 
-Este repositório é de um jogo dos irmãos Jojô e Bento, publicado em https://queres.games/jogar/quiver/ por outro repositório (`deadnessus/queres-games`). É um build Vite (React + TypeScript + Tailwind): para publicar, rode `npm install` e `npm run build` aqui e copie o **conteúdo de `dist/`** para `public/jogar/quiver/` (como o Origines). A tinta e o gás estão em `src/lib/ink/`; as equações, em `src/lib/field/`.
+Este repositório é de um jogo do queres.games (o site dos jogos do Jojô e do Bento), feito pelo **Pai** (confirmado pelo dono em 29/11/2026) e publicado em https://queres.games/jogar/quiver/ por outro repositório (`deadnessus/queres-games`). É um build Vite (React + TypeScript + Tailwind): para publicar, rode `npm install` e `npm run build` aqui e copie o **conteúdo de `dist/`** para `public/jogar/quiver/` (como o Origines). A tinta e o gás estão em `src/lib/ink/`; as equações, em `src/lib/field/`.
 
 ## Skills deste repositório (em `.claude/skills/`)
 Use-as: elas têm o passo a passo e um verificador automático.
