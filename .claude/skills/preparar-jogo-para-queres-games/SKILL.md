@@ -3,7 +3,7 @@ name: preparar-jogo-para-queres-games
 description: Prepara e confere um jogo para rodar bem no queres.games (site de jogos infantis do Jojô e do Bento). Use antes de pedir para publicar, ao começar um jogo novo, ao ouvir "subir/publicar no queres.games", "conferir o jogo", "boas práticas" ou "o jogo está pronto?". Roda um verificador automático e traz o checklist.
 ---
 
-<!-- versao-modelo: 2026-11-16.1 (vem do repositório deadnessus/queres-games, pasta modelo-jogos/) -->
+<!-- versao-modelo: 2026-11-30.1 (vem do repositório deadnessus/queres-games, pasta modelo-jogos/) -->
 
 # Preparar o jogo para o queres.games
 
@@ -33,6 +33,7 @@ Mostre o resultado ao dono em linguagem simples. Não esconda avisos.
 - **Sem `alert`, `confirm` nem `prompt`**: use uma janela dentro do jogo.
 - **Peso**: arquivo de no máximo 25 MB (limite do Cloudflare); quanto menor, melhor no celular.
 - **Botões com `id` ou `data-...` claros** (`btn-pausar`): a telemetria de uso de botões usa esses nomes (ver a skill `telemetria-queres-games`).
+- **Texturas novas ou mudadas aprovadas**: chame o agente `aprovador-texturas` (skill `aprovar-texturas`, no máximo 2 rodadas) e faça o commit do `pendencias.md` e do `revisoes-texturas.md` junto.
 - **Commit limpo**: a versão do jogo no painel é o commit. Publique de uma branch sem mudanças soltas.
 
 ## 3. Regras que nunca mudam (ver `privacidade-infantil`)

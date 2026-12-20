@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fotos dos movimentos</title>
+<!-- Usada por fotos.mjs (não vai para o jogo). Tira fotos do personagem em vários momentos de cada movimento,
+     de vários lados, e mede onde ficam os ossos principais (para encaixar assento, volante, escada, arma...). -->
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { lerEsqueleto, REF } from './esqueletos.js';
+
+await MeshoptDecoder.ready;
+const carregar = (url) => new Promise((ok, erro) => { const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); l.load(url, ok, undefined, erro); });
+const L = 360, A = 420; // tamanho de cada foto
+
+// pedido = { personagem, movimentos (url do .json, opcional), clips: [nomes], tempos: [0..1], lados: ['frente','lado','costas','cima','tras-alto'], medir }
+async function fotos(p) {
+  const g = await carregar(p.personagem);
+  const cena = new THREE.Scene(); cena.background = new THREE.Color(0xdfe6ec);
+  const raiz = g.scene; cena.add(raiz);
+  cena.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.2));
+  const sol = new THREE.DirectionalLight(0xffffff, 1.6); sol.position.set(3, 6, 4); cena.add(sol);
+  const E = lerEsqueleto(raiz);
+  raiz.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+  let clips = g.animations.slice();
+  if (p.movimentos) {
+    const lista = await (await fetch(p.movimentos)).json();
+    clips = clips.filter((c) => !lista.some((j) => j.name === c.name)).concat(lista.map((j) => THREE.AnimationClip.parse(j)));
+  }
+  const pedidos = p.clips?.length ? p.clips : clips.map((c) => c.name);
+  const faltam = pedidos.filter((n) => !clips.some((c) => c.name === n));
+  if (faltam.length) throw new Error('não achei: ' + faltam.join(', ') + ' (tem: ' + clips.map((c) => c.name).join(', ') + ')');
+
+  // de que lado o personagem olha (na pose do arquivo): frente = esquerda x cima
+  raiz.updateMatrixWorld(true);
+  const pos = (c) => E.osso(c).getWorldPosition(new THREE.Vector3());
+  const esq = pos('thigh_l').sub(pos('thigh_r')); esq.y = 0; esq.normalize();
+  const cima = new THREE.Vector3(0, 1, 0), frente = new THREE.Vector3().crossVectors(esq, cima).normalize();
+  const altura = pos('head').y - Math.min(pos('foot_l').y, pos('foot_r').y);
+
+  const chao = new THREE.GridHelper(10, 20, 0x8899aa, 0xb8c4cc); cena.add(chao);
+  const ren = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  ren.setSize(L, A); ren.setPixelRatio(1);
+  const cam = new THREE.PerspectiveCamera(35, L / A, 0.05, 200);
+  const mixer = new THREE.AnimationMixer(raiz);
+  const LADOS = {
+    frente: () => frente.clone(), costas: () => frente.clone().negate(), lado: () => esq.clone().negate(), outrolado: () => esq.clone(),
+    cima: () => new THREE.Vector3(0, 1, 0).addScaledVector(frente, 0.01), 'tras-alto': () => frente.clone().negate().add(new THREE.Vector3(0, 0.8, 0)).normalize(),
+  };
+  const lados = p.lados || ['frente', 'lado'];
+  const tela = document.createElement('canvas');
+  const linhas = [];
+  for (const n of pedidos) for (const t of p.tempos) linhas.push([n, t]);
+  tela.width = L * lados.length; tela.height = A * linhas.length;
+  const ctx = tela.getContext('2d');
+  const medidas = [];
+  linhas.forEach(([nome, frac], i) => {
+    const clip = clips.find((c) => c.name === nome);
+    mixer.stopAllAction();
+    const ac = mixer.clipAction(clip); ac.reset().play();
+    mixer.setTime(Math.min(clip.duration - 0.001, frac * clip.duration));
+    raiz.updateMatrixWorld(true);
+    // caixa em volta dos ossos (o corpo ocupa um pouco mais)
+    const caixa = new THREE.Box3();
+    raiz.traverse((o) => { if (o.isBone || E.comumDe(o.name)) caixa.expandByPoint(o.getWorldPosition(new THREE.Vector3())); });
+    caixa.expandByScalar(altura * 0.12);
+    const centro = caixa.getCenter(new THREE.Vector3()), raio = caixa.getSize(new THREE.Vector3()).length() / 2;
+    chao.position.set(centro.x, Math.min(0, caixa.min.y + altura * 0.12), centro.z);
+    if (p.medir) {
+      // posição de cada osso de referência: x para a esquerda do personagem, y para cima, z para a frente (em metros, a partir da raiz)
+      const m = { movimento: nome, tempo: +(frac * clip.duration).toFixed(2) };
+      const o0 = raiz.getWorldPosition(new THREE.Vector3());
+      for (const c of REF) {
+        const ob = E.osso(c); if (!ob) continue;
+        const d = ob.getWorldPosition(new THREE.Vector3()).sub(o0);
+        m[c] = [d.dot(esq), d.y, d.dot(frente)].map((x) => +x.toFixed(3));
+      }
+      medidas.push(m);
+    }
+    lados.forEach((lado, j) => {
+      const dir = (LADOS[lado] || LADOS.frente)();
+      cam.position.copy(centro).addScaledVector(dir, raio / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * 1.05);
+      cam.up.set(0, 1, 0); if (lado === 'cima') cam.up.copy(frente);
+      cam.lookAt(centro); ren.render(cena, cam);
+      ctx.drawImage(ren.domElement, j * L, i * A);
+      ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(j * L, i * A, L, 22);
+      ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif';
+      ctx.fillText(`${nome}  ${(frac * clip.duration).toFixed(2)} s  (${lado})`, j * L + 6, i * A + 16);
+    });
+  });
+  ctx.strokeStyle = '#333'; for (let j = 1; j < lados.length; j++) { ctx.beginPath(); ctx.moveTo(j * L, 0); ctx.lineTo(j * L, tela.height); ctx.stroke(); }
+  return { png: tela.toDataURL('image/png'), medidas, esqueleto: E.tipo, altura: +altura.toFixed(2), movimentos: clips.map((c) => c.name + ' (' + c.duration.toFixed(2) + ' s)') };
+}
+window.fotos = fotos;
+window.pronto = true;
+</script>

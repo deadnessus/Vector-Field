@@ -1,0 +1,127 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Adaptar movimentos ao personagem</title>
+<!-- Usada por adaptar.mjs (não vai para o jogo).
+     Passa movimentos de um esqueleto (UAL/Mesh2Motion ou Mixamo) para o esqueleto do personagem (UAL/Mesh2Motion ou Mixamo).
+     Jeito: para cada osso, o giro "a mais" em relação à pose de descanso, no espaço do personagem, é aplicado
+     ao osso do personagem; antes, cada osso do personagem é virado para apontar para o mesmo lado que o osso
+     da fonte na pose de descanso (assim tanto faz pose "T" ou pose "A"). Mãos, pés e dedos vão junto. -->
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { lerEsqueleto } from './esqueletos.js';
+
+await MeshoptDecoder.ready; // os arquivos do Mesh2Motion vêm comprimidos (meshopt)
+const carregar = (url) => new Promise((ok, erro) => { const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); l.load(url, ok, undefined, erro); });
+const q = () => new THREE.Quaternion(), v = () => new THREE.Vector3();
+// rotação e posição de um osso relativas ao "chão" do esqueleto (o objeto raiz da cena)
+function noEspaco(osso, raiz) {
+  const m = new THREE.Matrix4().copy(raiz.matrixWorld).invert().multiply(osso.matrixWorld);
+  const p = v(), r = q(), e = v(); m.decompose(p, r, e); return { p, r };
+}
+function base(esq, cima) { // orientação feita com "esquerda" e "para cima"
+  const x = esq.clone().normalize(), y = cima.clone().sub(x.clone().multiplyScalar(cima.dot(x))).normalize(), z = v().crossVectors(x, y);
+  return q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
+
+// pedido = { personagem: url, repouso: nome do movimento de pose de descanso (opcional), lista: [{ url, clip, nome, soAltura, quadril, raiz, fps }] }
+async function adaptar(pedido) {
+  const alvoGltf = await carregar(pedido.personagem);
+  const alvo = alvoGltf.scene;
+  const A = lerEsqueleto(alvo);
+  // pose de descanso do personagem: a do movimento de repouso (ex.: "TPose") ou a do próprio arquivo
+  const rep = alvoGltf.animations.find((c) => c.name === (pedido.repouso || 'TPose'));
+  if (rep) { const mx = new THREE.AnimationMixer(alvo); mx.clipAction(rep).play(); mx.update(0); }
+  alvo.updateMatrixWorld(true);
+  // ossos em ordem, pais antes dos filhos (alguns arquivos trazem pontas de dedo como nó comum, não como osso)
+  const ordem = []; alvo.traverse((o) => { if (o.isBone || (o.name && A.comumDe(o.name))) ordem.push(o); });
+  const locaisDesc = new Map(ordem.map((o) => [o, o.quaternion.clone()]));
+  const quadrilA = A.osso('pelvis'), posQuadrilDesc = quadrilA.position.clone();
+  const descA = {}; for (const c of A.comuns) if (A.osso(c)) descA[c] = noEspaco(A.osso(c), alvo);
+  const altA = descA.head.p.y - Math.min(descA.foot_l.p.y, descA.foot_r.p.y);
+  const resultado = [], avisos = [];
+
+  for (const item of pedido.lista) {
+    const g = await carregar(item.url);
+    const fonte = g.scene, F = lerEsqueleto(fonte);
+    const clip = g.animations.find((c) => c.name === item.clip);
+    if (!clip) throw new Error('não achei o movimento "' + item.clip + '" em ' + item.arquivo + ' (tem: ' + g.animations.map((c) => c.name).join(', ') + ')');
+    // pose de descanso da fonte: a pose dos ossos no arquivo (de antes de qualquer movimento)
+    fonte.updateMatrixWorld(true);
+    const descF = {}; for (const c of F.comuns) if (F.osso(c)) descF[c] = noEspaco(F.osso(c), fonte);
+    // de que lado o personagem da fonte olha, comparado com o personagem do jogo
+    const bF = base(descF.thigh_l.p.clone().sub(descF.thigh_r.p), descF.head.p.clone().sub(descF.pelvis.p));
+    const bA = base(descA.thigh_l.p.clone().sub(descA.thigh_r.p), descA.head.p.clone().sub(descA.pelvis.p));
+    const G = bA.clone().multiply(bF.clone().invert()), Gi = G.clone().invert();
+    const altF = descF.head.p.y - Math.min(descF.foot_l.p.y, descF.foot_r.p.y);
+    const escala = altA / altF;
+    // o personagem volta à pose de descanso (o movimento anterior deixa ele na última pose)
+    for (const o of ordem) o.quaternion.copy(locaisDesc.get(o));
+    quadrilA.position.copy(posQuadrilDesc); alvo.updateMatrixWorld(true);
+    // correção de cada osso: na pose de descanso, apontar para o mesmo lado que o osso da fonte
+    const corr = {};
+    for (const c of Object.keys(descA)) {
+      if (!descF[c]) continue;
+      const fF = F.filho(c), fA = A.filho(c);
+      if (!fF || !fA) { corr[c] = q(); continue; }
+      const dF = noEspaco(fF, fonte).p.sub(descF[c].p).applyQuaternion(G).normalize();
+      const dA = noEspaco(fA, alvo).p.sub(descA[c].p).normalize();
+      corr[c] = q().setFromUnitVectors(dA, dF);
+    }
+    const faltam = Object.keys(descA).filter((c) => !descF[c]);
+    if (faltam.length) avisos.push(item.nome + ': a fonte não tem ' + faltam.join(', ') + ' (ficam parados)');
+
+    const mixF = new THREE.AnimationMixer(fonte);
+    mixF.clipAction(clip).play();
+    const fps = item.fps || 30, n = Math.max(2, Math.round(clip.duration * fps) + 1);
+    const tempos = [], valores = new Map(), posQ = [], raiz = { y: [], z: [] };
+    const usados = ordem.filter((o) => { const c = A.comumDe(o.name); return c && descF[c]; });
+    for (const o of usados) valores.set(o, []);
+    for (let i = 0; i < n; i++) {
+      const t = Math.min(clip.duration, i / fps);
+      mixF.setTime(Math.min(t, clip.duration - 0.001)); fonte.updateMatrixWorld(true); // no fim exato, o movimento voltaria ao começo
+      for (const o of ordem) o.quaternion.copy(locaisDesc.get(o));
+      quadrilA.position.copy(posQuadrilDesc); alvo.updateMatrixWorld(true);
+      for (const o of ordem) {
+        const c = A.comumDe(o.name);
+        if (!c || !descF[c]) { o.updateMatrixWorld(true); continue; }
+        const agora = noEspaco(F.osso(c), fonte);
+        const delta = agora.r.clone().multiply(descF[c].r.clone().invert());          // giro a mais, no espaço da fonte
+        const deltaA = G.clone().multiply(delta).multiply(Gi);                         // o mesmo giro, no espaço do personagem
+        const mundo = deltaA.multiply(corr[c]).multiply(descA[c].r);                   // rotação final no espaço do personagem
+        o.quaternion.copy(noEspaco(o.parent, alvo).r.invert().multiply(mundo));
+        if (c === 'pelvis' && item.quadril !== false) {
+          // o quadril sobe e desce (e vai para os lados) como na fonte, na escala do personagem
+          const desl = agora.p.clone().sub(descF[c].p).applyQuaternion(G).multiplyScalar(escala);
+          if (item.soAltura) { desl.x = 0; desl.z = 0; }
+          if (item.raiz) { raiz.y.push(desl.y); raiz.z.push(desl.z); desl.y = 0; desl.z = 0; } // o jogo move o corpo
+          const pPai = new THREE.Matrix4().copy(alvo.matrixWorld).invert().multiply(o.parent.matrixWorld).invert();
+          o.position.copy(descA.pelvis.p.clone().add(desl).applyMatrix4(pPai));
+        }
+        o.updateMatrixWorld(true);
+      }
+      tempos.push(t);
+      for (const o of usados) valores.get(o).push(...o.quaternion.toArray());
+      posQ.push(...quadrilA.position.toArray());
+    }
+    const trilhas = usados.map((o) => new THREE.QuaternionKeyframeTrack(o.name + '.quaternion', tempos, valores.get(o)));
+    if (item.quadril !== false) trilhas.push(new THREE.VectorKeyframeTrack(quadrilA.name + '.position', tempos, posQ));
+    const novo = new THREE.AnimationClip(item.nome, clip.duration, trilhas);
+    novo.optimize();
+    const json = THREE.AnimationClip.toJSON(novo);
+    for (const tr of json.tracks) { tr.times = tr.times.map((x) => +x.toFixed(4)); tr.values = tr.values.map((x) => +x.toFixed(tr.type === 'vector' ? 3 : 5)); }
+    if (item.raiz) {
+      // quanto o corpo já subiu e já andou para a frente, de 0 (começo) a 1 (fim), a cada quadro; total em metros
+      const fy = raiz.y[raiz.y.length - 1] || 1, fz = raiz.z[raiz.z.length - 1] || 1;
+      json.raiz = { tempos: tempos.map((x) => +x.toFixed(4)), sobe: raiz.y.map((x) => +(x / fy).toFixed(3)), frente: raiz.z.map((x) => +(x / fz).toFixed(3)), total: [+fy.toFixed(2), +fz.toFixed(2)] };
+    }
+    json.fonte = { arquivo: item.arquivo, clip: item.clip, esqueleto: F.tipo };
+    resultado.push(json);
+  }
+  return { clips: resultado, avisos, personagem: A.tipo };
+}
+window.adaptar = adaptar;
+window.pronto = true;
+</script>

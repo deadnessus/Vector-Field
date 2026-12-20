@@ -3,14 +3,14 @@ name: telemetria-queres-games
 description: Telemetria anônima do queres.games: o que o site mede sozinho, como dar nomes aos botões e como avisar eventos do jogo com QG.evento e qg-eventos.json. Use quando pedirem "medir", "analytics", "saber se usam o botão", "funil", "eventos", "telemetria" ou "painel" num jogo do queres.games.
 ---
 
-<!-- versao-modelo: 2026-11-16.1 (vem do repositório deadnessus/queres-games, pasta modelo-jogos/) -->
+<!-- versao-modelo: 2026-11-30.1 (vem do repositório deadnessus/queres-games, pasta modelo-jogos/) -->
 
 # Telemetria do queres.games
 
 ## O que o site já mede sozinho (você não faz nada)
 Sessões, tempo de uso de verdade (aba visível e com toque), erros de JavaScript, celular ou computador, tamanho de tela, aparelho que volta em outro dia, a **versão do jogo** (o commit) e **quantas vezes cada botão é usado** (só pelo nome técnico, nunca pelo texto). Os números vão para o painel do dono (`queres.games/painel`).
 
-**Não crie analytics próprio** (Google Analytics, contadores, `fetch` para medir, cookies): é um site para crianças (LGPD).
+**Não crie analytics próprio** (Google Analytics, contadores, `fetch` para medir, cookies): é um site para crianças (LGPD). O site, no servidor, soma o tempo jogado por conta logada (decisão do pai, 04/12/2026); o jogo **não** participa disso e **nunca** deve mandar nome de conta, apelido ou código de conta para a medição.
 
 ## 1. Dê bons nomes aos botões
 O painel mostra o `id` do botão (ou o primeiro `data-...`). Então:
