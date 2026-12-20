@@ -3,7 +3,7 @@ name: melhorias-por-issues
 description: Como transformar o que os números do painel do queres.games mostram (botões que ninguém usa, erros, pessoas que desistem) em issues claras neste repositório, sem mexer no jogo antes da aprovação. Use ao receber "melhorar o jogo com base nos números", "olhar o painel", "sugerir melhorias" ou ao rodar uma rotina de análise.
 ---
 
-<!-- versao-modelo: 2026-11-16.1 (vem do repositório deadnessus/queres-games, pasta modelo-jogos/) -->
+<!-- versao-modelo: 2026-11-30.1 (vem do repositório deadnessus/queres-games, pasta modelo-jogos/) -->
 
 # Melhorias por issues
 

@@ -1,0 +1,226 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Editar e criar movimentos</title>
+<!-- Usada por editar.mjs (não vai para o jogo). Faz movimentos novos a partir dos que o personagem já tem:
+     cortar, velocidade, espelhar, juntar partes do corpo, emendar e criar com poses-chave. -->
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { lerEsqueleto } from './esqueletos.js';
+
+await MeshoptDecoder.ready;
+const carregar = (url) => new Promise((ok, erro) => { const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); l.load(url, ok, undefined, erro); });
+const q = () => new THREE.Quaternion(), v = () => new THREE.Vector3();
+const RAD = Math.PI / 180;
+const liso = (k) => k * k * (3 - 2 * k);
+
+// partes do corpo, pelo nome comum dos ossos (o da UAL; veja esqueletos.js)
+const DEDOS = (s) => ['thumb', 'index', 'middle', 'ring', 'pinky'].flatMap((f) => [1, 2, 3].map((i) => `${f}_0${i}_${s}`));
+const PARTES = {
+  quadril: ['pelvis'],
+  tronco: ['spine_01', 'spine_02', 'spine_03'],
+  cabeca: ['neck_01', 'head'],
+  braco_e: ['clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', ...DEDOS('l')],
+  braco_d: ['clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r', ...DEDOS('r')],
+  maos: ['hand_l', 'hand_r', ...DEDOS('l'), ...DEDOS('r')],
+  perna_e: ['thigh_l', 'calf_l', 'foot_l', 'ball_l'],
+  perna_d: ['thigh_r', 'calf_r', 'foot_r', 'ball_r'],
+};
+PARTES.bracos = [...PARTES.braco_e, ...PARTES.braco_d];
+PARTES.pernas = [...PARTES.perna_e, ...PARTES.perna_d];
+PARTES.cima = [...PARTES.tronco, ...PARTES.cabeca, ...PARTES.bracos];
+PARTES.baixo = [...PARTES.quadril, ...PARTES.pernas];
+const expandir = (lista) => [].concat(...[].concat(lista).map((n) => PARTES[n] || [n]));
+
+async function editar(p) {
+  const g = await carregar(p.personagem);
+  const raiz = g.scene, E = lerEsqueleto(raiz);
+  const clips = {};
+  for (const c of g.animations) clips[c.name] = c;
+  for (const j of p.movimentos || []) clips[j.name] = THREE.AnimationClip.parse(j);
+  const mixer = new THREE.AnimationMixer(raiz);
+  // ossos em ordem (pais antes dos filhos), pose do arquivo como descanso
+  const ordem = []; raiz.traverse((o) => { if (o.isBone || (o.name && E.comumDe(o.name))) ordem.push(o); });
+  const comumDe = new Map(ordem.map((o) => [o, E.comumDe(o.name)]));
+  const descLocal = new Map(ordem.map((o) => [o, o.quaternion.clone()]));
+  const quadril = E.osso('pelvis'), quadrilDesc = quadril.position.clone();
+  raiz.updateMatrixWorld(true);
+  const noEspaco = (o) => { const m = new THREE.Matrix4().copy(raiz.matrixWorld).invert().multiply(o.matrixWorld); const P = v(), R = q(), S = v(); m.decompose(P, R, S); return { p: P, r: R }; };
+  const descMundo = new Map(ordem.map((o) => [o, noEspaco(o).r]));
+  // eixos do personagem: x para a esquerda dele, y para cima, z para a frente
+  const P = (c) => noEspaco(E.osso(c)).p;
+  const esq = P('thigh_l').sub(P('thigh_r')); esq.y = 0; esq.normalize();
+  const frente = v().crossVectors(esq, new THREE.Vector3(0, 1, 0)).normalize();
+  const B = q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(esq, new THREE.Vector3(0, 1, 0), frente)), Bi = B.clone().invert();
+  // escala da posição do quadril: metros do personagem -> unidades locais do pai do quadril
+  const paiInv = () => new THREE.Matrix4().copy(raiz.matrixWorld).invert().multiply(quadril.parent.matrixWorld).invert();
+
+  const descanso = () => { mixer.stopAllAction(); for (const o of ordem) o.quaternion.copy(descLocal.get(o)); quadril.position.copy(quadrilDesc); raiz.updateMatrixWorld(true); };
+  const achar = (nome) => { const c = clips[nome]; if (!c) throw new Error('não achei o movimento "' + nome + '" (tem: ' + Object.keys(clips).join(', ') + ')'); return c; };
+  // põe o personagem no instante t de um movimento (repetir: volta ao começo; senão para no fim)
+  function aplicar(nome, t, repetir) {
+    descanso();
+    if (!nome) return;
+    const c = achar(nome), d = c.duration;
+    const tt = repetir ? ((t % d) + d) % d : Math.max(0, Math.min(t, d - 0.001));
+    mixer.clipAction(c).reset().play(); mixer.setTime(Math.min(tt, d - 0.001)); raiz.updateMatrixWorld(true);
+  }
+  const foto = () => ({ locais: new Map(ordem.map((o) => [o, o.quaternion.clone()])), quadril: quadril.position.clone() });
+  const usar = (f, ossos) => { for (const o of ossos || ordem) o.quaternion.copy(f.locais.get(o)); };
+  // giro "a mais" de um osso, no espaço do personagem (x esquerda, y cima, z frente)
+  const deltaPersonagem = (o) => Bi.clone().multiply(noEspaco(o).r.multiply(descMundo.get(o).clone().invert())).multiply(B);
+  // coloca o osso com um giro no espaço do personagem por cima da pose atual
+  function girar(o, qc) {
+    const mundo = B.clone().multiply(qc).multiply(Bi).multiply(noEspaco(o).r);
+    o.quaternion.copy(noEspaco(o.parent).r.invert().multiply(mundo)); o.updateMatrixWorld(true);
+  }
+  // grava um movimento novo chamando posar(t) a cada quadro
+  function gravar(nome, duracao, posar, fps = 30) {
+    const n = Math.max(2, Math.round(duracao * fps) + 1), tempos = [], vals = new Map(ordem.map((o) => [o, []])), pos = [];
+    for (let i = 0; i < n; i++) {
+      const t = Math.min(duracao, i / fps);
+      posar(t); raiz.updateMatrixWorld(true);
+      tempos.push(t);
+      for (const o of ordem) vals.get(o).push(...o.quaternion.toArray());
+      pos.push(...quadril.position.toArray());
+    }
+    const trilhas = ordem.map((o) => new THREE.QuaternionKeyframeTrack(o.name + '.quaternion', tempos, vals.get(o)));
+    trilhas.push(new THREE.VectorKeyframeTrack(quadril.name + '.position', tempos, pos));
+    const c = new THREE.AnimationClip(nome, duracao, trilhas); c.optimize();
+    clips[nome] = c; // pode ser usado pelas operações seguintes
+    const json = THREE.AnimationClip.toJSON(c);
+    for (const tr of json.tracks) { tr.times = tr.times.map((x) => +x.toFixed(4)); tr.values = tr.values.map((x) => +x.toFixed(tr.type === 'vector' ? 3 : 5)); }
+    return json;
+  }
+  descanso(); const quadrilMundoDesc = noEspaco(quadril).p;
+  const quadrilAgora = () => noEspaco(quadril).p.sub(quadrilMundoDesc); // deslocamento do quadril em relação ao descanso
+  const paraPersonagem = (x) => x.clone().applyQuaternion(Bi), doPersonagem = (x) => x.clone().applyQuaternion(B);
+  // IK de dois ossos (braço ou perna) no espaço da raiz: leva a ponta até "alvo", dobrando para o lado do "polo"
+  function apontar(o, filho, dir, peso) {
+    const R = noEspaco(o).r, atual = noEspaco(filho).p.sub(noEspaco(o).p).normalize();
+    const novo = q().setFromUnitVectors(atual, dir).multiply(R);
+    const local = noEspaco(o.parent).r.invert().multiply(novo);
+    o.quaternion.slerp(local, peso); o.updateMatrixWorld(true);
+  }
+  function ik(c1, c2, c3, alvo, polo, peso) {
+    const o1 = E.osso(c1), o2 = E.osso(c2), o3 = E.osso(c3);
+    const S = noEspaco(o1).p, a = S.distanceTo(noEspaco(o2).p), b = noEspaco(o2).p.distanceTo(noEspaco(o3).p);
+    const dist = Math.min(alvo.distanceTo(S), (a + b) * 0.999), dir = alvo.clone().sub(S).normalize();
+    const cosA = Math.max(-1, Math.min(1, (a * a + dist * dist - b * b) / (2 * a * dist)));
+    const n = polo.clone().sub(S); n.addScaledVector(dir, -n.dot(dir)).normalize();
+    const cot = S.clone().addScaledVector(dir, a * cosA).addScaledVector(n, a * Math.sqrt(1 - cosA * cosA));
+    apontar(o1, o2, cot.clone().sub(S).normalize(), peso);
+    apontar(o2, o3, S.clone().addScaledVector(dir, dist).sub(noEspaco(o2).p).normalize(), peso);
+  }
+  const CADEIAS = {
+    hand_l: ['upperarm_l', 'lowerarm_l', 'hand_l', [0.25, -0.4, -0.3]], hand_r: ['upperarm_r', 'lowerarm_r', 'hand_r', [-0.25, -0.4, -0.3]],
+    foot_l: ['thigh_l', 'calf_l', 'foot_l', [0.05, 0, 0.6]], foot_r: ['thigh_r', 'calf_r', 'foot_r', [-0.05, 0, 0.6]],
+  };
+  const porComum = new Map(); for (const o of ordem) if (comumDe.get(o)) porComum.set(comumDe.get(o), o);
+  const oposto = (c) => c.replace(/_l$/, '#').replace(/_r$/, '_l').replace(/#$/, '_r');
+
+  const OPS = {
+    // { op: 'cortar', de, nome, inicio, fim }
+    cortar: (o) => { const d = achar(o.de).duration, i = o.inicio || 0, f = o.fim ?? d; return gravar(o.nome, f - i, (t) => aplicar(o.de, i + t)); },
+    // { op: 'velocidade', de, nome, fator } (2 = duas vezes mais rápido)
+    velocidade: (o) => gravar(o.nome, achar(o.de).duration / o.fator, (t) => aplicar(o.de, t * o.fator)),
+    // { op: 'espelhar', de, nome }: troca esquerda e direita (chute com a outra perna, acenar com a outra mão)
+    espelhar: (o) => gravar(o.nome, achar(o.de).duration, (t) => {
+      aplicar(o.de, t);
+      const deltas = new Map(); for (const [c, ob] of porComum) deltas.set(c, deltaPersonagem(ob));
+      const dq = paraPersonagem(quadrilAgora()); dq.x = -dq.x;
+      descanso();
+      for (const ob of ordem) {
+        const c = comumDe.get(ob); if (!c || !deltas.has(oposto(c))) { ob.updateMatrixWorld(true); continue; }
+        const d = deltas.get(oposto(c)), m = new THREE.Quaternion(d.x, -d.y, -d.z, d.w); // espelho no plano do meio do corpo
+        const mundo = B.clone().multiply(m).multiply(Bi).multiply(descMundo.get(ob));
+        ob.quaternion.copy(noEspaco(ob.parent).r.invert().multiply(mundo)); ob.updateMatrixWorld(true);
+      }
+      quadril.position.copy(quadrilMundoDesc.clone().add(doPersonagem(dq)).applyMatrix4(paiInv()));
+    }),
+    // { op: 'juntar', nome, duracao?, partes: [{ de, ossos: 'pernas' | ['braco_d', 'head'], t0?, repetir? }] }
+    // a primeira parte é a base (todos os ossos); as seguintes trocam só os ossos delas
+    juntar: (o) => {
+      const dur = o.duracao ?? achar(o.partes[0].de).duration;
+      return gravar(o.nome, dur, (t) => {
+        const fotos = o.partes.map((pt) => { aplicar(pt.de, (pt.t0 || 0) + t, pt.repetir !== false); return foto(); });
+        descanso(); usar(fotos[0]); quadril.position.copy(fotos[0].quadril);
+        o.partes.forEach((pt, i) => {
+          if (!i) return;
+          const nomes = expandir(pt.ossos);
+          usar(fotos[i], ordem.filter((ob) => nomes.includes(comumDe.get(ob))));
+          if (nomes.includes('pelvis')) quadril.position.copy(fotos[i].quadril);
+        });
+      });
+    },
+    // { op: 'emendar', nome, sequencia: [{ de, inicio?, fim? }], transicao: 0.2 }
+    emendar: (o) => {
+      const tr = o.transicao ?? 0.2;
+      const peda = o.sequencia.map((s) => ({ ...s, i: s.inicio || 0, f: s.fim ?? achar(s.de).duration }));
+      let acc = 0; for (const s of peda) { s.come = acc; acc += s.f - s.i - tr; }
+      const dur = acc + tr;
+      return gravar(o.nome, dur, (t) => {
+        let k = peda.length - 1; while (k > 0 && t < peda[k].come) k--;
+        const s = peda[k]; aplicar(s.de, s.i + (t - s.come)); const a = foto();
+        const prox = peda[k + 1];
+        if (prox && t > prox.come) {
+          aplicar(prox.de, prox.i + (t - prox.come)); const b = foto(), w = liso(Math.min(1, (t - prox.come) / tr));
+          for (const ob of ordem) ob.quaternion.copy(a.locais.get(ob)).slerp(b.locais.get(ob), w);
+          quadril.position.copy(a.quadril).lerp(b.quadril, w);
+        } else { usar(a); quadril.position.copy(a.quadril); }
+      });
+    },
+    // { op: 'poses', nome, duracao, base?: 'Idle', baseT?: 0.5 (pose parada) ou baseAnda: true (a base continua andando),
+    //   repetir?: true, chaves: [{ t: 0, giros: { upperarm_r: { x: 0, y: 0, z: 80 }, tronco: {...} }, quadril: [0, -0.3, 0] }] }
+    // giros em graus, no espaço do personagem: x (eixo para a esquerda dele), y (para cima), z (para a frente).
+    // quadril: deslocamento em metros (x esquerda, y cima, z frente). Osso que falta numa chave volta para a base.
+    poses: (o) => {
+      const ch = o.chaves.slice().sort((a, b) => a.t - b.t);
+      const dur = o.duracao ?? ch[ch.length - 1].t;
+      const giroDe = (chave, c) => { for (const [k, g] of Object.entries(chave.giros || {})) if (expandir(k).includes(c)) return g; return null; };
+      const quat = (g) => g ? q().setFromEuler(new THREE.Euler((g.x || 0) * RAD, (g.y || 0) * RAD, (g.z || 0) * RAD, 'XYZ')) : q();
+      return gravar(o.nome, dur, (t) => {
+        aplicar(o.base, o.baseAnda ? t : (o.baseT || 0), true);
+        // as duas chaves em volta de t
+        let i = 0; while (i < ch.length - 1 && ch[i + 1].t <= t) i++;
+        let a = ch[i], b = ch[i + 1], k = 0;
+        if (!b && o.repetir) { b = { ...ch[0], t: dur }; }
+        if (b) k = liso(Math.max(0, Math.min(1, (t - a.t) / ((b.t - a.t) || 1))));
+        if (t < ch[0].t) { b = ch[0]; a = { t: 0 }; k = liso(t / (ch[0].t || 1)); }
+        for (const ob of ordem) {
+          const c = comumDe.get(ob); if (!c) continue;
+          const ga = giroDe(a, c), gb = b ? giroDe(b, c) : ga;
+          if (!ga && !gb) continue;
+          girar(ob, quat(ga).slerp(quat(gb), k));
+        }
+        const qa = new THREE.Vector3(...(a.quadril || [0, 0, 0])), qb = new THREE.Vector3(...((b || a).quadril || [0, 0, 0]));
+        const d = qa.lerp(qb, k);
+        if (d.lengthSq() > 0) quadril.position.copy(quadrilMundoDesc.clone().add(quadrilAgora()).add(doPersonagem(d)).applyMatrix4(paiInv()));
+        raiz.updateMatrixWorld(true);
+        // alvos das mãos e dos pés (metros, x esquerda, y cima, z frente, a partir da raiz do personagem, em geral o chão entre os pés)
+        for (const [ponta, [c1, c2, c3, pl]] of Object.entries(CADEIAS)) {
+          const pa = a.alvos?.[ponta], pb = (b || a).alvos?.[ponta];
+          if (!pa && !pb) continue;
+          const peso = (pa ? 1 : 0) * (1 - k) + (pb ? 1 : 0) * k;
+          const alvoC = new THREE.Vector3(...(pa || pb)).lerp(new THREE.Vector3(...(pb || pa)), k);
+          const alvo = doPersonagem(alvoC); // a raiz do personagem é o ponto (0, 0, 0)
+          const polo = noEspaco(E.osso(c1)).p.add(doPersonagem(new THREE.Vector3(...pl)));
+          ik(c1, c2, c3, alvo, polo, peso);
+        }
+      }, o.fps);
+    },
+  };
+  const feitos = [];
+  for (const o of p.operacoes) {
+    if (!OPS[o.op]) throw new Error('operação desconhecida: ' + o.op + ' (tem: ' + Object.keys(OPS).join(', ') + ')');
+    if (!o.nome) throw new Error('falta "nome" na operação ' + o.op);
+    const j = OPS[o.op](o); j.feito = { op: o.op, de: o.de || (o.partes || o.sequencia || []).map((x) => x.de).join('+') || o.base || null };
+    feitos.push(j);
+  }
+  return { clips: feitos, esqueleto: E.tipo };
+}
+window.editar = editar;
+window.pronto = true;
+</script>
